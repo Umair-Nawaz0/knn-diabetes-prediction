@@ -52,6 +52,16 @@ flowchart LR
 
 ---
 
+## Known Limitations
+
+The results above are reported exactly as the notebook produced them. Some steps of the analysis can make them an unreliable estimate of performance on new data; these are the changes to make when the notebook is next re-run:
+
+- **Zeros used as missing values.** `df.isnull().sum()` reports no missing data, but in this dataset a value of `0` in `Glucose`, `BloodPressure`, `SkinThickness`, `Insulin` and `BMI` means "not measured" (none of them can really be zero). These zeros are currently treated as real measurements. Replace them with `NaN` and impute (for example with the training-set median) before scaling.
+- **Scaler fitted before the train/test split.** `StandardScaler` is fitted on the whole dataset (including the `Outcome` column) before `train_test_split`, so test-set statistics leak into the training features. Split first, then fit the scaler on `X_train` only, e.g. `make_pipeline(StandardScaler(), KNeighborsClassifier(n_neighbors=5))`.
+- **Model selection on the test set.** The dropped features and the value of $K$ were chosen by comparing scores on the same test set that is used to report the final result. Choosing them with cross-validation on the training data (`GridSearchCV`) and scoring the test set once would give an unbiased estimate.
+
+---
+
 ## Quick Start
 
 This repository holds the write-up of the analysis: the executed notebook is exported to [`knn_diabetes_prediction.pdf`](knn_diabetes_prediction.pdf), with every code cell and its output. The notebook file and the dataset are not included.
