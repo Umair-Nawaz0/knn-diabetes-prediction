@@ -54,16 +54,20 @@ flowchart LR
 
 ## Quick Start
 
+This repository holds the write-up of the analysis: the executed notebook is exported to [`knn_diabetes_prediction.pdf`](knn_diabetes_prediction.pdf), with every code cell and its output. The notebook file and the dataset are not included.
+
 ```bash
 # Clone the repository
 git clone https://github.com/Umair-Nawaz0/knn-diabetes-prediction.git
 cd knn-diabetes-prediction
 
-# Install dependencies
-pip install pandas numpy scikit-learn plotly
+# Create a virtual environment and install the dependencies (pandas, NumPy, scikit-learn and Plotly)
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 ```
 
-Detailed experimental reports and confusion matrices are available in [`knn_diabetes_prediction.pdf`](knn_diabetes_prediction.pdf).
+To reproduce the results, copy the code cells from the PDF into a notebook and point the `pd.read_csv(...)` call (a local `Downloads` path in the original) at your copy of `diabetes.csv`. It is the Pima Indians Diabetes dataset (768 rows, 8 features plus `Outcome`), available on Kaggle as [Pima Indians Diabetes Database](https://www.kaggle.com/datasets/uciml/pima-indians-diabetes-database).
 
 ---
 
