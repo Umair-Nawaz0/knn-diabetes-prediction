@@ -12,7 +12,7 @@
 Diabetes often remains asymptomatic until severe vascular and renal complications occur, resulting in delayed clinical treatment. Healthcare clinics lack automated, non-invasive screening models to flag high-risk individuals using routine physical biomarkers. This project addresses this by delivering a rapid, distance-based classification model for early diabetes detection.
 
 ### How It Solves It
-Applies `StandardScaler` Z-score normalization on continuous clinical variables to prevent measurement scale distortion in Euclidean distance calculations, performs correlation-based feature selection, and tunes a non-parametric K-Nearest Neighbors (KNN) model across neighborhood thresholds ($K = 5, 7$).
+Applies `StandardScaler` Z-score normalization so that no single measurement scale dominates the Euclidean distance, uses correlation analysis to drop the two weakest features (`BloodPressure`, `SkinThickness`), and compares K-Nearest Neighbors models with $K = 3, 5, 7$. The final model is KNN with $K = 5$ on the 6 selected features.
 
 ---
 
@@ -22,7 +22,7 @@ Applies `StandardScaler` Z-score normalization on continuous clinical variables 
 - **What It Has Done**:
   - Normalized 768 patient records across 8 physiological features (Glucose, Insulin, BMI, Age, Pedigree, etc.).
   - Evaluated feature importance, determining that blood glucose and BMI are the most significant risk indicators.
-  - Experimented with hyperparameter tuning across different neighborhood values ($K=5$ vs $K=7$), achieving a diagnostic F1-score of 0.57 and balanced recall.
+  - Compared neighborhood sizes ($K=3, 5, 7$); $K=5$ on the selected features gave the best result: **70.78% accuracy** and an F1-score of **0.587** on the held-out test set (154 patients).
 - **What It Does**:
   - Accepts routine diagnostic indicators and identifies the $K$ most clinically similar past patient profiles.
   - Generates an immediate risk classification (Diabetic vs. Non-Diabetic) to enable early lifestyle and medical interventions.
@@ -33,14 +33,20 @@ Applies `StandardScaler` Z-score normalization on continuous clinical variables 
 
 | Configuration | Test Accuracy | Precision | Recall | F1-Score |
 | :--- | :---: | :---: | :---: | :---: |
-| **KNN ($K=5$, All Features)** | 68.83% | 57.45% | 49.09% | 0.5289 |
-| **KNN ($K=7$, Selected Features)** | 68.83% | 56.86% | 52.73% | 0.5472 |
-| **KNN ($K=7$, Tuned)** | **~70.1%** | **56.14%** | **58.18%** | **0.5714** |
+| KNN ($K=5$, all 8 features) | 68.83% | 57.45% | 49.09% | 0.5294 |
+| **KNN ($K=5$, 6 selected features) - final** | **70.78%** | **59.26%** | **58.18%** | **0.5872** |
+| KNN ($K=3$, 6 selected features) | 68.83% | 56.14% | 58.18% | 0.5714 |
+| KNN ($K=7$, 6 selected features) | 68.83% | 56.86% | 52.73% | 0.5472 |
+
+Confusion matrix of the final model (rows = actual, columns = predicted; 0 = non-diabetic, 1 = diabetic): `[[77, 22], [23, 32]]`.
+
+All numbers come from the notebook outputs in [`knn_diabetes_prediction.pdf`](knn_diabetes_prediction.pdf) (80/20 split, `random_state=42`).
 
 ```mermaid
 flowchart LR
     Vitals["Clinical Biomarkers<br/>(Glucose, BMI, Age, etc.)"] --> Scale["Z-Score Standardization<br/>(StandardScaler)"]
-    Scale --> KNN["KNN Classifier<br/>(Euclidean Distance & K=7)"]
+    Scale --> Select["Drop BloodPressure &<br/>SkinThickness"]
+    Select --> KNN["KNN Classifier<br/>(Euclidean Distance & K=5)"]
     KNN --> Out["Clinical Diagnosis<br/>(Diabetic / Healthy)"]
 ```
 
