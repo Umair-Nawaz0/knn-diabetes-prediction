@@ -1,182 +1,176 @@
-# %% [186]
-import pandas as pd
-from sklearn.model_selection import train_test_split
-from sklearn.neighbors import KNeighborsClassifier
-import plotly.express as px
-from sklearn.preprocessing import StandardScaler
-from sklearn.utils.multiclass import type_of_target
+# Diabetes prediction with K-Nearest Neighbors (Pima Indians Diabetes).
+#
+# Methodology fix (see README): the original notebook (1) treated 0 values in
+# Glucose / BloodPressure / SkinThickness / Insulin / BMI as real
+# measurements, although 0 means "not measured" for those columns;
+# (2) fitted StandardScaler on the whole dataset -- including the Outcome
+# column -- before the train/test split, leaking test statistics into
+# training; and (3) chose the dropped features and K by comparing scores on
+# the test set. This version keeps the same overall structure and the same
+# 80/20 split (`random_state=42`), but:
+#   * converts impossible zeros to NaN and median-imputes them,
+#   * splits FIRST and fits imputation + scaling inside an sklearn Pipeline
+#     on training data only, and
+#   * chooses the feature set and K by cross-validation on the training set,
+#     scoring the held-out test set once at the end.
+# The original exact transcription from the PDF is preserved in git history.
+#
+# Data note: the original Kaggle copy (uciml/pima-indians-diabetes-database)
+# is no longer downloadable. The metrics in the README were produced on a
+# substitute copy of the same 768-row Pima dataset obtained from OpenML
+# (sourced from UCI), saved locally as data/diabetes.csv -- they are NOT
+# metrics on the original Kaggle file. See data/README.md.
+
+# %% [markdown]
+# # Diabetes Prediction — K-Nearest Neighbors
+#
+# Classifies diabetes outcome from routine diagnostic measurements with a
+# leakage-free pipeline: impossible zeros are treated as missing, the data
+# is split first, imputation/scaling are fitted on training data only, and
+# K plus the feature set are chosen by cross-validation, not by test score.
+
+# %%
 import numpy as np
-from sklearn.metrics import accuracy_score
-from sklearn.metrics import f1_score
-from sklearn.metrics import recall_score
-from sklearn.metrics import precision_score
-from sklearn.metrics import classification_report
-from sklearn.metrics import confusion_matrix
+import pandas as pd
+import plotly.express as px
+from sklearn.impute import SimpleImputer
+from sklearn.metrics import (
+    accuracy_score,
+    classification_report,
+    confusion_matrix,
+    f1_score,
+    precision_score,
+    recall_score,
+)
+from sklearn.model_selection import StratifiedKFold, cross_val_score, train_test_split
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
-# %% [187]
+# %%
 df = pd.read_csv("data/diabetes.csv")
+df.shape
 
-# %% [188]
-y = df["Outcome"]
-scaler = StandardScaler()
-scaled_data = scaler.fit_transform(df)
-new_df = pd.DataFrame(scaled_data , columns=df.columns)
-new_df
+# %%
+df.isnull().sum()
 
-# %% [189]
-new_df.isnull().sum()
+# %% [markdown]
+# `isnull()` finds nothing — but that does **not** mean the data is clean.
+# A value of 0 is physiologically impossible for `Glucose`,
+# `BloodPressure`, `SkinThickness`, `Insulin` and `BMI`; in this dataset it
+# encodes "not measured". (0 *is* valid for `Pregnancies`.)
 
-# %% [190]
-# Hence Dataset is clean
-corr = new_df.corr()
-corr
+# %%
+zero_as_missing = ["Glucose", "BloodPressure", "SkinThickness", "Insulin", "BMI"]
+print("Zero counts in columns where 0 means 'not measured':")
+print((df[zero_as_missing] == 0).sum())
 
-# %% [191]
+df[zero_as_missing] = df[zero_as_missing].replace(0, np.nan)
+print("\nMissing values after converting those zeros to NaN:")
+print(df.isnull().sum())
+
+# %%
+# Split FIRST (same 80/20 split and seed as the original notebook, so the
+# before/after metrics are comparable). Nothing is fitted before this point;
+# imputation and scaling happen inside the pipeline below.
+all_features = [
+    "Pregnancies",
+    "Glucose",
+    "BloodPressure",
+    "SkinThickness",
+    "Insulin",
+    "BMI",
+    "DiabetesPedigreeFunction",
+    "Age",
+]
+# The 6-feature set the original notebook arrived at by dropping the two
+# weakest correlates. Here it is only a *candidate*: cross-validation on the
+# training set decides between it and using all 8 features.
+reduced_features = [c for c in all_features if c not in ("BloodPressure", "SkinThickness")]
+
+X_train, X_test, y_train, y_test = train_test_split(
+    df[all_features], df["Outcome"], test_size=0.2, random_state=42
+)
+print(f"Train: {len(X_train)} patients, Test: {len(X_test)} patients")
+
+# %%
+# Correlation heatmap on the TRAINING split only (for context; it is not
+# used to select features -- cross-validation does that below).
+corr = pd.concat([X_train, y_train], axis=1).corr()
 fig = px.imshow(
     corr,
     text_auto=".2f",
     color_continuous_scale="RdBu_r",
-    zmin=-1 , zmax=1,
-    labels=dict(color="Correlation")
+    zmin=-1,
+    zmax=1,
+    labels=dict(color="Correlation"),
+    title="Feature correlation (training split only)",
 )
-
-# %% [192]
 fig.show()
 
-# %% [193]
-X = new_df
-X.drop("Outcome",axis=1,inplace=True)
+# %% [markdown]
+# ## Choosing K and the feature set by cross-validation
+#
+# For each candidate feature set and each K, 5-fold stratified CV on the
+# training set refits the imputer and scaler inside every fold. The
+# configuration with the best mean CV accuracy is selected; the test set is
+# not touched during selection.
 
-# %% [194]
-X
+# %%
+def make_model(k):
+    return Pipeline(
+        [
+            ("imputer", SimpleImputer(strategy="median")),
+            ("scaler", StandardScaler()),
+            ("classifier", KNeighborsClassifier(n_neighbors=k)),
+        ]
+    )
 
-# %% [195]
-y
 
-# %% [196]
-# Hence you can see in above corelation we have two columns having less
-# effect of 0.07 so we can drop them later first check reuslts of it
+cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+results = []
+for name, cols in [("all 8 features", all_features), ("6 features", reduced_features)]:
+    for k in [3, 5, 7, 9, 11, 13, 15]:
+        scores = cross_val_score(
+            make_model(k), X_train[cols], y_train, cv=cv, scoring="accuracy"
+        )
+        results.append(
+            {
+                "feature_set": name,
+                "K": k,
+                "cv_accuracy_mean": scores.mean(),
+                "cv_accuracy_std": scores.std(),
+            }
+        )
 
-# for cross validation
-X_train,X_test,y_train,y_test = train_test_split(X,y,test_size=0.2,random_state=42)
+cv_table = pd.DataFrame(results).sort_values("cv_accuracy_mean", ascending=False)
+cv_table
 
-# %% [197]
-model = KNeighborsClassifier(n_neighbors=5)
-model.fit(X_train, y_train)
-
-# %% [198]
-y_pred = model.predict(X_test)
-
-# %% [199]
-temp = np.array(y_test)
-print(temp)
-
-# %% [200]
-y_pred
-
-# %% [202]
-accuracy = accuracy_score(y_test,y_pred)
-f1 = f1_score(y_test,y_pred)
-recall = recall_score(y_test,y_pred)
-precision = precision_score(y_test,y_pred)
-print("Accuracy = ",accuracy)
-print("F1_score = ",f1)
-print("Recall = ",recall)
-print("Precision = ",precision)
-
-# %% [203]
-Cnf_matrix = confusion_matrix(y_test,y_pred)
-Cnf_matrix
-
-# %% [204]
-csf_report = classification_report(y_test,y_pred)
-csf_report
-
-# %% [206]
-# ok now wedrop those two lomuns whichahave leess effect on it then see result again
-#is it improve or not
-X.drop(columns=["BloodPressure","SkinThickness"],inplace=True)
-
-# %% [207]
-X_train,X_test,y_train,y_test = train_test_split(X,y,test_size=0.2,random_state=42)
-
-# %% [208]
-model = KNeighborsClassifier(n_neighbors=5)
-model.fit(X_train, y_train)
-
-# %% [209]
-y_pred = model.predict(X_test)
-
-# %% [210]
-temp = np.array(y_test)
-print(temp)
-
-# %% [211]
-y_pred
-
-# %% [212]
-accuracy = accuracy_score(y_test,y_pred)
-f1 = f1_score(y_test,y_pred)
-recall = recall_score(y_test,y_pred)
-precision = precision_score(y_test,y_pred)
-print("Accuracy = ",accuracy)
-print("F1_score = ",f1)
-print("Recall = ",recall)
-print("Precision = ",precision)
+# %%
+best = cv_table.iloc[0]
+best_features = all_features if best["feature_set"] == "all 8 features" else reduced_features
+best_k = int(best["K"])
+print(
+    f"Selected by CV: {best['feature_set']}, K={best_k} "
+    f"(CV accuracy {best['cv_accuracy_mean']:.4f} +/- {best['cv_accuracy_std']:.4f})"
+)
 
 # %% [markdown]
-# # Hence our result is somehow imporved fronm previous one
+# ## Final model — test set scored once
 
-# %% [215]
-Cnf_matrix = confusion_matrix(y_test,y_pred)
-Cnf_matrix
+# %%
+model = make_model(best_k)
+model.fit(X_train[best_features], y_train)
+y_pred = model.predict(X_test[best_features])
 
-# %% [216]
-csf_report = classification_report(y_test,y_pred)
-csf_report
+print(f"Test accuracy:  {accuracy_score(y_test, y_pred):.4f}")
+print(f"Test precision: {precision_score(y_test, y_pred):.4f}")
+print(f"Test recall:    {recall_score(y_test, y_pred):.4f}")
+print(f"Test F1:        {f1_score(y_test, y_pred):.4f}")
 
-# %% [markdown]
-# # Now we can change bvalue of n_neibours then test our result is that will improve or not
-
-# %% [217]
-model = KNeighborsClassifier(n_neighbors=3)
-model.fit(X_train, y_train)
-
-# %% [218]
-y_pred = model.predict(X_test)
-
-# %% [219]
-temp = np.array(y_test)
-print(temp)
-
-# %% [220]
-y_pred
-
-# %% [221]
-accuracy = accuracy_score(y_test,y_pred)
-f1 = f1_score(y_test,y_pred)
-recall = recall_score(y_test,y_pred)
-precision = precision_score(y_test,y_pred)
-print("Accuracy = ",accuracy)
-print("F1_score = ",f1)
-print("Recall = ",recall)
-print("Precision = ",precision)
-
-# %% [223]
-model = KNeighborsClassifier(n_neighbors=7)
-model.fit(X_train, y_train)
-
-# %% [224]
-y_pred = model.predict(X_test)
-
-# %% [225]
-temp = np.array(y_test)
-print(temp)
-
-# %% [markdown]
-# y_pred
-
-# %% [markdown]
-# # Hence inboth incrasing and decreasing value ok n_neighbours we are not geeting too much good results so we will consider the above solution n_neighbours=5
-
-# %% [ ]
+# %%
+cm = confusion_matrix(y_test, y_pred)
+print("Confusion matrix (rows = actual, cols = predicted):")
+print(cm)
+print()
+print(classification_report(y_test, y_pred))

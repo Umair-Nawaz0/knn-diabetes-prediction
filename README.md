@@ -1,87 +1,142 @@
-# Diabetes Onset Prediction Using K-Nearest Neighbors (KNN)
+# Diabetes Prediction Using K-Nearest Neighbors (KNN)
 
-[![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://www.python.org/)
-[![scikit-learn](https://img.shields.io/badge/scikit--learn-1.0%2B-orange.svg)](https://scikit-learn.org/)
+[![Python](https://img.shields.io/badge/Python-3.9%2B-blue.svg)](https://www.python.org/)
+[![scikit-learn](https://img.shields.io/badge/scikit--learn-1.2%2B-orange.svg)](https://scikit-learn.org/)
 [![Pandas](https://img.shields.io/badge/Pandas-Data%20Analysis-150458.svg)](https://pandas.pydata.org/)
 [![Plotly](https://img.shields.io/badge/Plotly-Interactive%20Data%20Viz-3F4F75.svg)](https://plotly.com/)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
----
+A binary-classification exercise: predict diabetes outcome from routine
+diagnostic measurements (Pima Indians Diabetes dataset) using a
+K-Nearest Neighbors classifier in a leakage-free scikit-learn pipeline.
 
-### The Problem It Solves
-Diabetes often remains asymptomatic until severe vascular and renal complications occur, resulting in delayed clinical treatment. Healthcare clinics lack automated, non-invasive screening models to flag high-risk individuals using routine physical biomarkers. This project addresses this by delivering a rapid, distance-based classification model for early diabetes detection.
+> **Methodology fix:** an earlier version of this notebook treated
+> impossible 0 values as real measurements, fitted the scaler on the whole
+> dataset before splitting, and chose K and the feature set by test-set
+> score. The code has been fixed and re-run; the original exact
+> transcription from the PDF export is preserved in the git history
+> (commit *"Add notebook and script transcribed exactly from PDF"*), and the
+> PDF itself is still in this repo.
+>
+> **Data caveat:** the original Kaggle copy of the dataset is no longer
+> downloadable (see Dataset below). The "after" metrics were produced on a
+> **substitute copy** of the same 768-row Pima dataset obtained from OpenML
+> (sourced from UCI) — they are clearly labelled as such and are **not**
+> metrics on the original Kaggle file.
 
-### How It Solves It
-Applies `StandardScaler` Z-score normalization so that no single measurement scale dominates the Euclidean distance, uses correlation analysis to drop the two weakest features (`BloodPressure`, `SkinThickness`), and compares K-Nearest Neighbors models with $K = 3, 5, 7$. The final model is KNN with $K = 5$ on the 6 selected features.
+## Dataset
 
----
+- **Originally:** Kaggle `uciml/pima-indians-diabetes-database` —
+  `diabetes.csv`, 768 rows, 8 features + target `Outcome`. That Kaggle page
+  now returns 404, so the exact file originally used cannot be re-downloaded.
+- **Substitute used for the re-run:** the same underlying Pima Indians
+  Diabetes dataset (768 records, same schema) from
+  [OpenML](https://www.openml.org/d/37) (`fetch_openml(name="diabetes",
+  version=1)`), which sources it from the
+  [UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/34/diabetes).
+  Columns were renamed to `Pregnancies, Glucose, BloodPressure,
+  SkinThickness, Insulin, BMI, DiabetesPedigreeFunction, Age, Outcome`.
+- The raw CSV is not committed. To run the project, obtain the dataset from
+  UCI/OpenML as described in [`data/README.md`](data/README.md) and save it
+  as `data/diabetes.csv`.
 
-### Quick Summary: What It Has Done & What It Does
-*(Fast overview for users who want the essential takeaways without reading the full report)*
-
-- **What It Has Done**:
-  - Normalized 768 patient records across 8 physiological features (Glucose, Insulin, BMI, Age, Pedigree, etc.).
-  - Evaluated feature importance, determining that blood glucose and BMI are the most significant risk indicators.
-  - Compared neighborhood sizes ($K=3, 5, 7$); $K=5$ on the selected features gave the best result: **70.78% accuracy** and an F1-score of **0.587** on the held-out test set (154 patients).
-- **What It Does**:
-  - Accepts routine diagnostic indicators and identifies the $K$ most clinically similar past patient profiles.
-  - Generates an immediate risk classification (Diabetic vs. Non-Diabetic) to enable early lifestyle and medical interventions.
-
----
-
-## Performance Summary
-
-| Configuration | Test Accuracy | Precision | Recall | F1-Score |
-| :--- | :---: | :---: | :---: | :---: |
-| KNN ($K=5$, all 8 features) | 68.83% | 57.45% | 49.09% | 0.5294 |
-| **KNN ($K=5$, 6 selected features) - final** | **70.78%** | **59.26%** | **58.18%** | **0.5872** |
-| KNN ($K=3$, 6 selected features) | 68.83% | 56.14% | 58.18% | 0.5714 |
-| KNN ($K=7$, 6 selected features) | 68.83% | 56.86% | 52.73% | 0.5472 |
-
-Confusion matrix of the final model (rows = actual, columns = predicted; 0 = non-diabetic, 1 = diabetic): `[[77, 22], [23, 32]]`.
-
-All numbers come from the notebook outputs in [`knn_diabetes_prediction.pdf`](knn_diabetes_prediction.pdf) (80/20 split, `random_state=42`).
-
-```mermaid
-flowchart LR
-    Vitals["Clinical Biomarkers<br/>(Glucose, BMI, Age, etc.)"] --> Scale["Z-Score Standardization<br/>(StandardScaler)"]
-    Scale --> Select["Drop BloodPressure &<br/>SkinThickness"]
-    Select --> KNN["KNN Classifier<br/>(Euclidean Distance & K=5)"]
-    KNN --> Out["Clinical Diagnosis<br/>(Diabetic / Healthy)"]
-```
-
----
-
-## Known Limitations
-
-The results above are reported exactly as the notebook produced them. Some steps of the analysis can make them an unreliable estimate of performance on new data; these are the changes to make when the notebook is next re-run:
-
-- **Zeros used as missing values.** `df.isnull().sum()` reports no missing data, but in this dataset a value of `0` in `Glucose`, `BloodPressure`, `SkinThickness`, `Insulin` and `BMI` means "not measured" (none of them can really be zero). These zeros are currently treated as real measurements. Replace them with `NaN` and impute (for example with the training-set median) before scaling.
-- **Scaler fitted before the train/test split.** `StandardScaler` is fitted on the whole dataset (including the `Outcome` column) before `train_test_split`, so test-set statistics leak into the training features. Split first, then fit the scaler on `X_train` only, e.g. `make_pipeline(StandardScaler(), KNeighborsClassifier(n_neighbors=5))`.
-- **Model selection on the test set.** The dropped features and the value of $K$ were chosen by comparing scores on the same test set that is used to report the final result. Choosing them with cross-validation on the training data (`GridSearchCV`) and scoring the test set once would give an unbiased estimate.
-
----
-
-## Quick Start
-
-This repository holds the write-up of the analysis: the executed notebook is exported to [`knn_diabetes_prediction.pdf`](knn_diabetes_prediction.pdf), with every code cell and its output. The notebook file and the dataset are not included.
+## How to run
 
 ```bash
-# Clone the repository
 git clone https://github.com/Umair-Nawaz0/knn-diabetes-prediction.git
 cd knn-diabetes-prediction
-
-# Create a virtual environment and install the dependencies (pandas, NumPy, scikit-learn and Plotly)
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+# place diabetes.csv in data/ (see above), then either:
+jupyter notebook knn-diabetes-prediction.ipynb
+# or run the identical script version:
+python knn-diabetes-prediction.py
 ```
 
-To reproduce the results, copy the code cells from the PDF into a notebook and point the `pd.read_csv(...)` call (a local `Downloads` path in the original) at your copy of `diabetes.csv`. It is the Pima Indians Diabetes dataset (768 rows, 8 features plus `Outcome`), available on Kaggle as [Pima Indians Diabetes Database](https://www.kaggle.com/datasets/uciml/pima-indians-diabetes-database).
+## Methodology
 
----
+1. **Zeros as missing.** 0 is physiologically impossible for `Glucose`
+   (5 zeros), `BloodPressure` (35), `SkinThickness` (227), `Insulin` (374)
+   and `BMI` (11); in this dataset it means "not measured". Those zeros are
+   converted to `NaN`. (0 is valid for `Pregnancies` and is left alone.)
+2. **Split first.** 80/20 train/test split (`random_state=42`, the same split
+   as the original notebook): 614 train / 154 test. Nothing is fitted before
+   the split, and the target column is never scaled.
+3. **Pipeline, fitted on training data only:** median imputation →
+   `StandardScaler` → `KNeighborsClassifier`. Scaling matters for KNN so no
+   single measurement's units dominate the Euclidean distance.
+4. **Model selection by cross-validation, not test score.** 5-fold
+   stratified CV on the training set compares two feature sets (all 8
+   features vs the original's 6, dropping `BloodPressure`/`SkinThickness`)
+   across K ∈ {3, 5, 7, 9, 11, 13, 15}, refitting imputation and scaling
+   inside every fold. CV selected **all 8 features with K = 13**
+   (CV accuracy 0.7785 ± 0.0149) — notably, dropping the two features did
+   *not* help once selection was done honestly.
+5. **Evaluation:** the held-out test set is scored once with the selected
+   configuration.
+
+### What was wrong before
+
+- `df.isnull().sum()` found no missing values, so the data was declared
+  "clean" — but the zeros above are missing values in disguise, and they
+  were fed to the model as real (extreme) measurements.
+- `StandardScaler` was fitted on the **entire dataset, including the
+  `Outcome` column**, before `train_test_split`, leaking test-set
+  statistics into the training features.
+- The dropped features and K = 5 were chosen by comparing scores on the
+  **same test set** used to report the final result, which optimistically
+  biases the reported accuracy.
+
+## Results (honest, before vs after)
+
+| | Before (original Kaggle file, leaky) | After (substitute OpenML/UCI copy) |
+| :--- | :---: | :---: |
+| Configuration | K = 5, 6 features | K = 13, all 8 features (chosen by CV) |
+| Test accuracy | 0.7078 | **0.7532** |
+| Test precision | 0.5926 | 0.6667 |
+| Test recall | 0.5818 | 0.6182 |
+| Test F1 | 0.5872 | 0.6415 |
+| Confusion matrix | `[[77, 22], [23, 32]]` | `[[82, 17], [21, 34]]` |
+| CV accuracy (train) | not computed | 0.7785 ± 0.0149 |
+
+Read this table with the caveat above: the two columns were measured on
+different copies of the dataset (same underlying 768 records and schema, but
+the original Kaggle file could not be re-obtained to verify byte-for-byte
+identity), and the "before" number was itself selected on the test set. The
+fair summary is that fixing the zero-as-missing handling, the scaler leakage
+and the test-set model selection did not hurt performance — the honest CV
+estimate is ≈ 0.78 accuracy — rather than that accuracy "improved by
+4.5 points".
+
+## Limitations
+
+- The Pima dataset is small (768 records), decades old, and drawn from a
+  specific population (adult women of Pima Indian heritage); a model fitted
+  on it does not generalise to other populations and must not be used for
+  clinical screening or diagnosis.
+- Missingness is heavy for `Insulin` (374/768 ≈ 49%) and `SkinThickness`
+  (227/768 ≈ 30%); median imputation is a crude fix and may distort
+  distances. Dropping `Insulin`, or model-based imputation, are reasonable
+  alternatives not explored here.
+- KNN gives no feature-importance or calibrated probabilities, and its
+  decision depends entirely on the chosen scaling/imputation.
+- Accuracy is a blunt metric for an imbalanced outcome (34.9% positive);
+  recall for the diabetic class (0.62 on the test split) is the weaker
+  number and the one that would matter most in any screening context.
+- A single 80/20 test split is noisy; quote the CV estimate alongside the
+  test score.
+
+## Repository contents
+
+- `knn-diabetes-prediction.ipynb` — executed notebook
+- `knn-diabetes-prediction.py` — same code as a script
+- `knn_diabetes_prediction.pdf` — PDF export of the original notebook
+  (pre-fix)
+- `data/README.md` — dataset source and download instructions
+- `requirements.txt`, `LICENSE` (MIT)
 
 ## Author
 
-**Umair Nawaz**  
+**Sardar Umair Nawaz Khan**
 - GitHub: [@Umair-Nawaz0](https://github.com/Umair-Nawaz0)
